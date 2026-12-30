@@ -41,7 +41,7 @@ const UINT WM_TRAY = WM_APP + 1, WM_OPEN_REQUEST = WM_APP + 2, WM_QUIT_REQUEST =
 const UINT WM_RESULTS = WM_APP + 4, WM_PICTURE = WM_APP + 5, WM_INDEXED = WM_APP + 6;
 const UINT WM_NO_LOCATION = WM_APP + 7;
 const int kHotkeySpace = 1, kHotkeyEnter = 2;
-const UINT_PTR kCaretTimer = 1;
+const UINT_PTR kCaretTimer = 1, kLeftTimer = 2;
 const ULONG_PTR kShowQuery = 0x52535131;  // WM_COPYDATA: open with this text
 
 enum { MENU_OPEN = 1, MENU_AUTOSTART, MENU_RESCAN, MENU_EXIT };
@@ -505,6 +505,7 @@ void Hide(bool giveBackFocus) {
     g_menu = false;
     g_animating = false;
     KillTimer(g_window, kCaretTimer);
+    KillTimer(g_window, kLeftTimer);
     // Has to happen before hiding, while we still own the foreground.
     if (giveBackFocus && GetForegroundWindow() == g_window && g_previous && IsWindowVisible(g_previous))
         SetForegroundWindow(g_previous);
@@ -1142,7 +1143,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
 
     case WM_ACTIVATE:
-        if (LOWORD(wParam) == WA_INACTIVE) Hide(false);  // a click elsewhere, Alt+Tab, the Windows key
+        if (LOWORD(wParam) != WA_INACTIVE) return 0;
+        // A click elsewhere, Alt+Tab, the Windows key. While a taskbar owns us, its click has to finish first:
+        // hiding right away would drop the taskbar behind the full screen and the click would be lost.
+        if (GetWindow(window, GW_OWNER)) SetTimer(window, kLeftTimer, 100, nullptr);
+        else Hide(false);
         return 0;
     case WM_CLOSE:
         Hide(true);
@@ -1154,6 +1159,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;  // sizes are set from the monitor's dpi when shown
 
     case WM_TIMER:
+        if (wParam == kLeftTimer) {
+            KillTimer(window, kLeftTimer);
+            if (GetForegroundWindow() != window) Hide(false);
+            return 0;
+        }
         g_caretOn = !g_caretOn;
         Render();
         return 0;
